@@ -1,0 +1,1385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Angioplasty Educational Simulation</title>
+<style>
+/* ── RESET & TOKENS ─────────────────────────────────────────── */
+:root {
+  --bg:      #060d1a;
+  --panel:   rgba(7,16,32,0.97);
+  --accent:  #00aaff;
+  --teal:    #00ffcc;
+  --red:     #ff4455;
+  --warn:    #ffaa22;
+  --text:    #ddeeff;
+  --dim:     #5577aa;
+  --border:  rgba(0,150,255,0.2);
+  --shadow:  0 4px 24px rgba(0,0,0,0.6);
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+html { width:100%; overflow-x:hidden; overflow-y:auto; }
+body { width:100%; background:var(--bg); font-family:'Segoe UI',Arial,sans-serif; color:var(--text); display:block; }
+.sim-area { display:flex; height:100vh; }
+
+/* ── VIEWPORT ───────────────────────────────────────────────── */
+#vp { flex:1; position:relative; overflow:hidden; }
+#vp canvas { display:block; width:100%; height:100%; }
+
+/* ── HEADER ─────────────────────────────────────────────────── */
+#hdr {
+  position:absolute; top:0; left:0; right:0; padding:14px 20px 12px;
+  background:linear-gradient(to bottom,rgba(6,13,26,.96),transparent);
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  pointer-events:none; z-index:20; gap:6px;
+}
+.hdr-top { display:flex; align-items:center; gap:12px; }
+#hdr h1 {
+  font-size:28px; font-weight:800; letter-spacing:4px; text-transform:uppercase;
+  background:linear-gradient(135deg,#ffe0e4 0%,#ffaab5 30%,#ff5070 65%,#ffd0d8 100%);
+  -webkit-background-clip:text; -webkit-text-fill-color:transparent; background-clip:text;
+}
+#badge  { background:rgba(0,170,255,.12); border:1px solid rgba(0,170,255,.5); border-radius:20px; padding:4px 14px; font-size:11px; font-weight:600; color:var(--accent); letter-spacing:1px; }
+
+/* ── PROGRESS BAR ───────────────────────────────────────────── */
+#prog { position:absolute; top:80px; left:20px; right:20px; display:flex; gap:5px; z-index:20; pointer-events:none; }
+.ps   { flex:1; height:3px; background:rgba(255,255,255,.07); border-radius:2px; transition:all .7s ease; }
+.ps.on{ background:var(--teal); box-shadow:0 0 8px var(--teal); }
+.ps.dn{ background:rgba(0,255,204,.35); }
+
+/* ── STAGE OVERLAY ──────────────────────────────────────────── */
+#ov {
+  position:absolute; bottom:115px; left:50%; transform:translateX(-50%);
+  background:rgba(4,12,26,.87); border:1px solid var(--border); border-radius:12px;
+  padding:14px 22px; max-width:480px; width:calc(100% - 40px);
+  text-align:center; backdrop-filter:blur(12px); z-index:20;
+  pointer-events:none; transition:opacity .4s; box-shadow:var(--shadow);
+}
+#ov-title { font-size:12px; font-weight:700; color:var(--teal); text-transform:uppercase; letter-spacing:2px; margin-bottom:7px; }
+#ov-desc  { font-size:13px; color:var(--text); line-height:1.6; opacity:.9; }
+
+/* ── CONTROLS ───────────────────────────────────────────────── */
+#ctrl { position:absolute; bottom:26px; left:50%; transform:translateX(-50%); display:flex; gap:7px; z-index:20; flex-wrap:wrap; justify-content:center; }
+.btn  { padding:8px 15px; font-size:11px; font-weight:700; letter-spacing:.8px; text-transform:uppercase; border:none; border-radius:7px; cursor:pointer; transition:all .2s; white-space:nowrap; font-family:inherit; }
+.b-prime{ background:var(--accent); color:#fff; box-shadow:0 2px 12px rgba(0,170,255,.35); }
+.b-prime:hover{ background:#33bbff; box-shadow:0 2px 18px rgba(0,170,255,.6); }
+.b-out  { background:rgba(0,170,255,.1); border:1px solid rgba(0,170,255,.4); color:var(--accent); }
+.b-out:hover{ background:rgba(0,170,255,.22); }
+.b-teal { background:rgba(0,255,204,.1); border:1px solid rgba(0,255,204,.4); color:var(--teal); }
+.b-teal:hover{ background:rgba(0,255,204,.22); }
+.b-red  { background:rgba(255,68,85,.1); border:1px solid rgba(255,68,85,.4); color:var(--red); }
+.b-red:hover{ background:rgba(255,68,85,.22); }
+.b-warn { background:rgba(255,170,34,.1); border:1px solid rgba(255,170,34,.4); color:var(--warn); }
+.b-warn:hover{ background:rgba(255,170,34,.22); }
+.b-spd.active { background:rgba(0,255,204,.2); border-color:var(--teal); color:var(--teal); }
+.btn:disabled { opacity:.3; cursor:default; pointer-events:none; }
+
+/* ── CAMERA HINT ────────────────────────────────────────────── */
+#cam-hint { position:absolute; bottom:72px; left:50%; transform:translateX(-50%); font-size:10px; color:var(--dim); letter-spacing:.4px; pointer-events:none; z-index:20; }
+
+/* ── SPEED TOOLBAR ──────────────────────────────────────────── */
+#speed-bar { position:absolute; top:62px; right:16px; display:flex; gap:5px; z-index:20; }
+.b-spd { padding:5px 11px; font-size:10px; font-weight:700; letter-spacing:.5px; text-transform:uppercase; border-radius:5px; cursor:pointer; font-family:inherit; background:rgba(0,170,255,.07); border:1px solid rgba(0,170,255,.25); color:var(--dim); transition:all .2s; }
+
+/* ── CAMERA PRESETS ─────────────────────────────────────────── */
+#cam-bar { position:absolute; top:62px; left:16px; display:flex; gap:5px; z-index:20; }
+.b-cam   { padding:5px 10px; font-size:10px; font-weight:600; letter-spacing:.4px; border-radius:5px; cursor:pointer; font-family:inherit; background:rgba(0,170,255,.07); border:1px solid rgba(0,170,255,.22); color:var(--dim); transition:all .2s; }
+.b-cam:hover{ background:rgba(0,170,255,.18); color:var(--accent); }
+
+/* ── VITALS PANEL (top-left) ────────────────────────────────── */
+#vitals {
+  position:absolute; top:96px; left:16px; z-index:20;
+  background:rgba(4,12,26,.82); border:1px solid var(--border); border-radius:10px;
+  padding:10px 13px; min-width:170px; backdrop-filter:blur(10px);
+  transition:opacity .4s;
+}
+.vt-title { font-size:9px; font-weight:700; color:var(--dim); text-transform:uppercase; letter-spacing:1.5px; margin-bottom:8px; }
+.vt-row   { display:flex; align-items:center; gap:7px; margin-bottom:6px; }
+.vt-row:last-child { margin-bottom:0; }
+.vt-key   { font-size:9px; font-weight:700; color:var(--dim); text-transform:uppercase; letter-spacing:.8px; width:52px; flex-shrink:0; }
+.vt-bar   { flex:1; height:4px; background:rgba(255,255,255,.08); border-radius:3px; overflow:hidden; }
+.vt-fill  { height:100%; border-radius:3px; transition:width .8s ease, background .8s ease; }
+.vt-val   { font-size:10px; font-weight:700; color:var(--text); width:42px; text-align:right; flex-shrink:0; }
+.vt-val small { font-size:8px; color:var(--dim); }
+
+/* ── CROSS-SECTION PANEL (top-right) ───────────────────────── */
+#xs-panel {
+  position:absolute; top:96px; right:16px; z-index:20;
+  background:rgba(4,12,26,.82); border:1px solid var(--border); border-radius:10px;
+  padding:8px; backdrop-filter:blur(10px); transition:opacity .4s;
+}
+#xs-panel .xs-title { font-size:9px; font-weight:700; color:var(--dim); text-transform:uppercase; letter-spacing:1.5px; text-align:center; margin-bottom:5px; }
+#xs-svg { display:block; }
+
+/* ── LABEL LAYER ────────────────────────────────────────────── */
+#lbl-wrap { position:absolute; inset:0; pointer-events:none; z-index:15; }
+#lbl-svg  { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+
+/* Individual floating label */
+.lbl {
+  position:absolute; pointer-events:auto;
+  background:rgba(4,10,24,.88);
+  border-radius:7px; padding:5px 10px;
+  min-width:130px;
+  transition:opacity .4s ease;
+  display:none;
+  cursor:default;
+  box-shadow:0 2px 12px rgba(0,0,0,.5);
+}
+.lbl:hover { z-index:25; }
+.lbl-name { font-size:11px; font-weight:700; letter-spacing:.4px; line-height:1.3; }
+.lbl-sub  { font-size:9px; color:var(--dim); margin-top:1px; line-height:1.3; }
+
+/* ── SIDE PANEL ─────────────────────────────────────────────── */
+#pan  { width:268px; background:var(--panel); border-left:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; flex-shrink:0; }
+.ph   { padding:15px 17px 13px; border-bottom:1px solid var(--border); background:rgba(0,170,255,.04); }
+.ph h2{ font-size:13px; font-weight:700; color:var(--accent); text-transform:uppercase; letter-spacing:1.5px; }
+.ph p { font-size:10px; color:var(--dim); margin-top:3px; letter-spacing:.4px; }
+#pb   { flex:1; overflow-y:auto; padding:13px 15px; }
+.sec  { margin-bottom:18px; }
+.sth  { font-size:10px; font-weight:700; color:var(--dim); text-transform:uppercase; letter-spacing:1.2px; padding-bottom:5px; border-bottom:1px solid var(--border); margin-bottom:8px; }
+.sec p{ font-size:11.5px; color:var(--text); line-height:1.65; opacity:.88; }
+.slist{ display:flex; flex-direction:column; gap:4px; }
+.sr   { display:flex; align-items:center; gap:9px; padding:7px 8px; border-radius:7px; cursor:pointer; border:1px solid transparent; transition:background .2s,border-color .2s; }
+.sr:hover{ background:rgba(0,170,255,.07); }
+.sr.act  { background:rgba(0,255,204,.07); border-color:rgba(0,255,204,.25); }
+.sr.dn2  { opacity:.5; }
+.sn  { width:21px; height:21px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:9px; font-weight:800; flex-shrink:0; background:rgba(255,255,255,.08); color:var(--dim); transition:all .3s; }
+.sr.act .sn{ background:var(--teal); color:#000; }
+.sr.dn2 .sn{ background:rgba(0,255,204,.22); color:var(--teal); }
+.snm { font-size:11px; color:var(--text); }
+.lgr { display:flex; align-items:center; gap:8px; margin-bottom:5px; }
+.lgs { width:11px; height:11px; border-radius:2px; flex-shrink:0; }
+.lgl { font-size:11px; color:var(--dim); }
+.fr  { display:flex; gap:7px; align-items:flex-start; margin-bottom:7px; }
+.fd  { width:5px; height:5px; background:var(--teal); border-radius:50%; margin-top:5px; flex-shrink:0; }
+.fr p{ font-size:11px; color:var(--dim); line-height:1.55; }
+
+/* ── LOADING ─────────────────────────────────────────────────── */
+#ld  { position:fixed; inset:0; background:var(--bg); display:flex; flex-direction:column; align-items:center; justify-content:center; z-index:100; transition:opacity .6s; }
+.ldr { width:36px; height:36px; border:2px solid var(--border); border-top-color:var(--accent); border-radius:50%; animation:spin .75s linear infinite; margin-bottom:14px; }
+@keyframes spin{ to{ transform:rotate(360deg); } }
+#ld h2{ font-size:16px; color:var(--teal); margin-bottom:6px; letter-spacing:1px; }
+#ld p { font-size:11px; color:var(--dim); }
+
+/* Scrollbar */
+::-webkit-scrollbar{ width:5px; }
+::-webkit-scrollbar-thumb{ background:rgba(0,170,255,.22); border-radius:2px; }
+
+/* ── RESPONSIVE ──────────────────────────────────────────────── */
+
+/* ── Desktop base (>1024px): adjust overlay positions after taller header ── */
+@media(min-width:1025px){
+  .sim-area  { height:100vh; }
+  #cam-bar   { top:98px; }
+  #speed-bar { top:98px; }
+  #vitals    { top:132px; }
+  #xs-panel  { top:132px; }
+}
+
+/* ── Laptop (769px – 1024px) ── */
+@media(min-width:769px) and (max-width:1024px){
+  .sim-area  { height:100vh; }
+  #pan       { width:240px; }
+  #hdr h1    { font-size:24px; letter-spacing:3px; }
+  .hdr-heart { width:34px; height:34px; }
+  #cam-bar   { top:96px; }
+  #speed-bar { top:96px; }
+  #vitals    { top:130px; min-width:155px; }
+  #xs-panel  { top:130px; }
+  #xs-svg    { width:96px; height:96px; }
+}
+
+/* ── Tablet (481px – 768px): hide side panel ── */
+@media(min-width:481px) and (max-width:768px){
+  .sim-area  { height:100svh; }
+  #pan       { display:none; }
+  #hdr h1    { font-size:20px; letter-spacing:2.5px; }
+  .hdr-heart { width:30px; height:30px; }
+  #badge     { font-size:10px; padding:3px 12px; }
+  #prog      { top:76px; }
+  #cam-bar   { top:94px; left:10px; }
+  #speed-bar { top:94px; right:10px; }
+  #vitals    { top:128px; left:10px; min-width:150px; }
+  #xs-panel  { top:128px; right:10px; }
+  #xs-svg    { width:92px; height:92px; }
+  #ov        { bottom:110px; padding:11px 16px; max-width:420px; }
+  #ctrl      { bottom:20px; gap:6px; }
+  .btn       { padding:7px 13px; font-size:10.5px; }
+}
+
+/* ── Mobile (≤480px): full single-column experience ── */
+@media(max-width:480px){
+  .sim-area  { height:100svh; }
+  #pan       { display:none; }
+
+  /* Header */
+  #hdr       { padding:10px 12px 8px; gap:4px; }
+  .hdr-top   { gap:8px; }
+  #hdr h1    { font-size:15px; letter-spacing:2px; }
+  .hdr-heart { width:24px; height:24px; }
+  #badge     { font-size:9px; padding:2px 9px; }
+
+  /* Progress bar */
+  #prog      { top:64px; left:8px; right:8px; gap:3px; }
+
+  /* Camera & speed toolbars — hide on mobile (too cramped) */
+  #cam-bar   { display:none; }
+  #speed-bar { display:none; }
+
+  /* Vitals — move to bottom-left above controls */
+  #vitals {
+    top:auto; bottom:128px; left:8px;
+    min-width:0; width:calc(50% - 12px);
+    padding:7px 9px;
+  }
+  .vt-title  { font-size:8px; margin-bottom:5px; }
+  .vt-key    { font-size:8px; width:44px; }
+  .vt-val    { font-size:9px; width:36px; }
+  .vt-bar    { height:3px; }
+
+  /* Cross-section panel — hide on mobile */
+  #xs-panel  { display:none; }
+
+  /* 3D labels — hide on mobile */
+  #lbl-wrap  { display:none; }
+
+  /* Stage overlay */
+  #ov        { bottom:118px; padding:9px 12px; width:calc(100% - 16px); }
+  #ov-title  { font-size:10px; margin-bottom:5px; }
+  #ov-desc   { font-size:11.5px; line-height:1.5; }
+
+  /* Camera hint */
+  #cam-hint  { display:none; }
+
+  /* Controls */
+  #ctrl      { bottom:14px; gap:4px; width:calc(100% - 16px); }
+  .btn       { padding:7px 9px; font-size:10px; letter-spacing:.4px; flex:1; min-width:0; text-align:center; }
+
+  /* Theory section */
+  .theory-section  { margin:8px 8px 16px; padding:16px 13px; border-radius:12px; }
+  .theory-section h2 { font-size:20px; }
+  .theory-section h3 { font-size:16px; margin-top:18px; }
+  .theory-section p,
+  .theory-section ul li { font-size:14px; line-height:1.7; }
+  .theory-section .formula-box { font-size:15px; padding:13px 10px; letter-spacing:1px; }
+  .theory-section .highlight-box { font-size:13px; padding:11px 13px; }
+  .theory-columns { flex-direction:column; gap:0; }
+}
+
+/* ── Very small phones (≤360px) ── */
+@media(max-width:360px){
+  #hdr h1    { font-size:13px; letter-spacing:1.5px; }
+  .hdr-heart { width:20px; height:20px; }
+  .btn       { padding:6px 7px; font-size:9px; }
+  #ov-desc   { font-size:11px; }
+}
+
+/* ====== THEORY SECTION ====== */
+.theory-section {
+  background: #fff;
+  border: 2px solid #c0c8d8;
+  border-radius: 16px;
+  padding: 28px 32px;
+  margin: 14px 14px 20px;
+  color: #222;
+}
+.theory-section h2 {
+  font-size: clamp(20px, 3vw, 28px);
+  font-weight: 900;
+  color: #0a0c1a;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 3px solid #e8193c;
+  display: inline-block;
+}
+.theory-section h3 {
+  font-size: clamp(16px, 2.5vw, 20px);
+  font-weight: 800;
+  color: #1a2a5a;
+  margin-top: 22px;
+  margin-bottom: 8px;
+}
+.theory-section p {
+  font-size: clamp(14px, 1.8vw, 16px);
+  line-height: 1.8;
+  color: #333;
+  margin-bottom: 14px;
+  text-align: justify;
+}
+.theory-section ul {
+  padding-left: 24px;
+  margin-bottom: 14px;
+}
+.theory-section ul li {
+  font-size: clamp(14px, 1.8vw, 16px);
+  line-height: 1.8;
+  color: #333;
+  margin-bottom: 6px;
+}
+.theory-section .highlight-box {
+  background: linear-gradient(135deg, #fff5f6, #ffe8ec);
+  border-left: 4px solid #e8193c;
+  border-radius: 0 10px 10px 0;
+  padding: 14px 18px;
+  margin: 16px 0;
+  color: #5a1a22;
+  font-weight: 600;
+  font-size: clamp(13px, 1.7vw, 15px);
+  line-height: 1.7;
+}
+.theory-section .formula-box {
+  background: #0a0c14;
+  border: 2px solid rgba(232,25,60,0.4);
+  border-radius: 12px;
+  padding: 18px 24px;
+  margin: 18px 0;
+  text-align: center;
+  font-size: clamp(18px, 3vw, 26px);
+  font-family: 'Courier New', monospace;
+  font-weight: 700;
+  color: #ff6080;
+  text-shadow: 0 0 20px rgba(232,25,60,0.6);
+  letter-spacing: 2px;
+}
+.theory-columns {
+  display: flex;
+  gap: 24px;
+  margin-top: 16px;
+}
+.theory-col { flex: 1; }
+@media (max-width: 768px) {
+  .theory-section { padding: 20px 18px; }
+  .theory-columns { flex-direction: column; gap: 0; }
+}
+@media (max-width: 480px) {
+  .theory-section { padding: 16px 14px; border-radius: 12px; margin: 10px 8px 16px; }
+}
+
+/* ── HEADER HEART ────────────────────────────────────────── */
+.hdr-heart {
+  width:38px; height:38px; flex-shrink:0;
+  animation:hHbeat 1.4s ease-in-out infinite;
+  filter:drop-shadow(0 0 10px rgba(255,50,80,0.7));
+}
+@keyframes hHbeat {
+  0%   { transform:scale(1.00); filter:drop-shadow(0 0 8px rgba(255,50,80,0.5)); }
+  14%  { transform:scale(1.30); filter:drop-shadow(0 0 22px rgba(255,50,80,1.0)); }
+  28%  { transform:scale(1.00); filter:drop-shadow(0 0 8px rgba(255,50,80,0.5)); }
+  42%  { transform:scale(1.18); filter:drop-shadow(0 0 16px rgba(255,50,80,0.8)); }
+  56%  { transform:scale(1.00); filter:drop-shadow(0 0 8px rgba(255,50,80,0.5)); }
+  100% { transform:scale(1.00); filter:drop-shadow(0 0 8px rgba(255,50,80,0.5)); }
+}
+</style>
+</head>
+<body>
+
+<!-- Loading -->
+<div id="ld">
+  <div class="ldr"></div>
+  <h2>Loading 3D Simulation</h2>
+  <p>Initializing WebGL Angioplasty Visualization&hellip;</p>
+</div>
+
+<div class="sim-area">
+<!-- ── VIEWPORT ─────────────────────────────────────────────── -->
+<div id="vp">
+  <canvas id="c"></canvas>
+
+  <!-- Header -->
+  <div id="hdr">
+    <div class="hdr-top">
+      <svg class="hdr-heart" viewBox="0 0 100 90" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id="hhg" cx="50%" cy="40%" r="60%">
+            <stop offset="0%" stop-color="#ff8099"/>
+            <stop offset="60%" stop-color="#e8193c"/>
+            <stop offset="100%" stop-color="#8b0020"/>
+          </radialGradient>
+        </defs>
+        <path d="M50 82 C20 62, 2 45, 2 28 C2 14, 12 6, 24 6 C33 6, 42 11, 50 20 C58 11, 67 6, 76 6 C88 6, 98 14, 98 28 C98 45, 80 62, 50 82Z" fill="url(#hhg)"/>
+        <ellipse cx="35" cy="26" rx="11" ry="7" fill="rgba(255,255,255,0.18)" transform="rotate(-20,35,26)"/>
+      </svg>
+      <h1>Angioplasty Simulation</h1>
+      <svg class="hdr-heart" viewBox="0 0 100 90" xmlns="http://www.w3.org/2000/svg">
+        <path d="M50 82 C20 62, 2 45, 2 28 C2 14, 12 6, 24 6 C33 6, 42 11, 50 20 C58 11, 67 6, 76 6 C88 6, 98 14, 98 28 C98 45, 80 62, 50 82Z" fill="url(#hhg)"/>
+        <ellipse cx="35" cy="26" rx="11" ry="7" fill="rgba(255,255,255,0.18)" transform="rotate(-20,35,26)"/>
+      </svg>
+    </div>
+    <div id="badge">Idle &bull; 0 / 5</div>
+  </div>
+
+  <!-- Stage Progress -->
+  <div id="prog">
+    <div class="ps" id="p1"></div><div class="ps" id="p2"></div>
+    <div class="ps" id="p3"></div><div class="ps" id="p4"></div>
+    <div class="ps" id="p5"></div>
+  </div>
+
+  <!-- Camera Presets (top-left) -->
+  <div id="cam-bar">
+    <button class="b-cam" onclick="goCamera('default')">&#8962; Reset</button>
+    <button class="b-cam" onclick="goCamera('front')">Front</button>
+    <button class="b-cam" onclick="goCamera('top')">Top</button>
+    <button class="b-cam" onclick="goCamera('side')">Side</button>
+  </div>
+
+  <!-- Speed Control (top-right) -->
+  <div id="speed-bar">
+    <button class="b-spd" id="spd05" onclick="setSpeed(0.5)">0.5&times;</button>
+    <button class="b-spd active" id="spd1" onclick="setSpeed(1)">1&times;</button>
+    <button class="b-spd" id="spd2" onclick="setSpeed(2)">2&times;</button>
+  </div>
+
+  <!-- Vitals Panel -->
+  <div id="vitals">
+    <div class="vt-title">&#128200; Live Metrics</div>
+    <div class="vt-row">
+      <span class="vt-key">STENOSIS</span>
+      <div class="vt-bar"><div class="vt-fill" id="vf-sten" style="background:#ff4455;width:0%"></div></div>
+      <span class="vt-val" id="vv-sten">&mdash;</span>
+    </div>
+    <div class="vt-row">
+      <span class="vt-key">FLOW</span>
+      <div class="vt-bar"><div class="vt-fill" id="vf-flow" style="background:#00ffcc;width:0%"></div></div>
+      <span class="vt-val" id="vv-flow">&mdash;</span>
+    </div>
+    <div class="vt-row">
+      <span class="vt-key">HR</span>
+      <span class="vt-val" id="vv-hr">&mdash;</span>
+    </div>
+  </div>
+
+  <!-- Cross-section Panel -->
+  <div id="xs-panel">
+    <div class="xs-title">Cross-Section</div>
+    <svg id="xs-svg" width="110" height="110" viewBox="0 0 110 110"></svg>
+  </div>
+
+  <!-- Labels Layer -->
+  <div id="lbl-wrap">
+    <svg id="lbl-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+    <!-- Individual label divs (positioned by JS) -->
+    <div class="lbl" id="lbl-artery">
+      <div class="lbl-name" style="color:#ff6677">Artery Wall</div>
+      <div class="lbl-sub">Tunica Adventitia</div>
+    </div>
+    <div class="lbl" id="lbl-plaque">
+      <div class="lbl-name" style="color:#ffcc33">Cholesterol Plaque</div>
+      <div class="lbl-sub">Atherosclerotic Stenosis</div>
+    </div>
+    <div class="lbl" id="lbl-lumen">
+      <div class="lbl-name" style="color:#ff5555">Arterial Lumen</div>
+      <div class="lbl-sub">Blood flow channel</div>
+    </div>
+    <div class="lbl" id="lbl-cath">
+      <div class="lbl-name" style="color:#aabbcc">Catheter</div>
+      <div class="lbl-sub">Balloon Catheter (7 Fr)</div>
+    </div>
+    <div class="lbl" id="lbl-balloon">
+      <div class="lbl-name" style="color:#6699ff">Angioplasty Balloon</div>
+      <div class="lbl-sub">3.5 mm &times; 15 mm</div>
+    </div>
+    <div class="lbl" id="lbl-stent">
+      <div class="lbl-name" style="color:#ccddee">Drug-Eluting Stent</div>
+      <div class="lbl-sub">Everolimus-Coated Mesh</div>
+    </div>
+  </div>
+
+  <!-- Stage Text Overlay -->
+  <div id="ov">
+    <div id="ov-title">Coronary Angioplasty</div>
+    <div id="ov-desc">Interactive 3D visualization of the PTCA procedure. Press <em>Start</em> to begin.</div>
+  </div>
+
+  <!-- Camera hint -->
+  <div id="cam-hint">Drag to rotate &bull; Scroll to zoom &bull; Right-drag to pan</div>
+
+  <!-- Main Controls -->
+  <div id="ctrl">
+    <button class="btn b-prime" id="bs" onclick="startSim()">&#9654; Start</button>
+    <button class="btn b-out"   id="bn" onclick="nextStep()" disabled>Next &rsaquo;</button>
+    <button class="btn b-teal"  id="ba" onclick="toggleAuto()">&#9654;&#9654; Auto</button>
+    <button class="btn b-warn"  id="bl" onclick="toggleLabels()">&#9741; Labels</button>
+    <button class="btn b-red"   id="br" onclick="resetSim()">&#8635; Reset</button>
+  </div>
+</div>
+
+<!-- ── SIDE PANEL ────────────────────────────────────────────── -->
+<div id="pan">
+  <div class="ph"><h2>Medical Guide</h2><p>Percutaneous Coronary Intervention (PCI)</p></div>
+  <div id="pb">
+
+    <div class="sec">
+      <div class="sth">Current Stage</div>
+      <p id="i-stage">Press Start to begin the angioplasty simulation.</p>
+    </div>
+
+    <div class="sec">
+      <div class="sth">Clinical Notes</div>
+      <p id="i-notes">Coronary angioplasty (PTCA) restores blood flow through narrowed coronary arteries caused by atherosclerosis.</p>
+    </div>
+
+    <div class="sec">
+      <div class="sth">Procedure Steps</div>
+      <div class="slist">
+        <div class="sr" id="s1" onclick="jumpTo(1)"><div class="sn">1</div><div class="snm">Blocked Artery</div></div>
+        <div class="sr" id="s2" onclick="jumpTo(2)"><div class="sn">2</div><div class="snm">Catheter Insertion</div></div>
+        <div class="sr" id="s3" onclick="jumpTo(3)"><div class="sn">3</div><div class="snm">Balloon Inflation</div></div>
+        <div class="sr" id="s4" onclick="jumpTo(4)"><div class="sn">4</div><div class="snm">Artery Expansion</div></div>
+        <div class="sr" id="s5" onclick="jumpTo(5)"><div class="sn">5</div><div class="snm">Stent Deployment</div></div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="sth">Visual Legend</div>
+      <div class="lgr"><div class="lgs" style="background:#cc2233"></div><div class="lgl">Artery Wall</div></div>
+      <div class="lgr"><div class="lgs" style="background:#ddaa22"></div><div class="lgl">Cholesterol Plaque</div></div>
+      <div class="lgr"><div class="lgs" style="background:#8899bb"></div><div class="lgl">Catheter Tube</div></div>
+      <div class="lgr"><div class="lgs" style="background:#4488ff"></div><div class="lgl">Angioplasty Balloon</div></div>
+      <div class="lgr"><div class="lgs" style="background:#ccddee"></div><div class="lgl">Metal Stent Implant</div></div>
+      <div class="lgr"><div class="lgs" style="background:#ff3333;border-radius:50%"></div><div class="lgl">Blood Cell Particles</div></div>
+    </div>
+
+    <div class="sec">
+      <div class="sth">Key Clinical Facts</div>
+      <div class="fr"><div class="fd"></div><p>Procedure lasts 30&ndash;90 min under local anesthesia</p></div>
+      <div class="fr"><div class="fd"></div><p>Balloon inflated at 6&ndash;20 atmospheres of pressure</p></div>
+      <div class="fr"><div class="fd"></div><p>Drug-eluting stents reduce restenosis to &lt;5% at 1 year</p></div>
+      <div class="fr"><div class="fd"></div><p>Access via radial (wrist) or femoral (groin) artery</p></div>
+      <div class="fr"><div class="fd"></div><p>Real-time fluoroscopy guides catheter placement</p></div>
+      <div class="fr"><div class="fd"></div><p>Antiplatelet therapy required 6&ndash;12 months post-op</p></div>
+    </div>
+
+  </div>
+</div>
+
+</div><!-- end .sim-area -->
+
+<!-- ── THEORY SECTION ─────────────────────────────────────────── -->
+<div class="theory-section">
+
+  <h2>What is Coronary Angioplasty?</h2>
+  <p>Coronary angioplasty, also known as <strong>Percutaneous Transluminal Coronary Angioplasty (PTCA)</strong> or Percutaneous Coronary Intervention (PCI), is a minimally invasive medical procedure used to open narrowed or blocked coronary arteries that supply blood to the heart. The blockage is usually caused by a buildup of fatty deposits called <strong>atherosclerotic plaque</strong>, which hardens over time and restricts blood flow — a condition known as <strong>coronary artery disease (CAD)</strong>.</p>
+
+  <p>During the procedure, a thin flexible tube called a <strong>catheter</strong> is inserted into a blood vessel (usually through the wrist or groin) and guided to the site of the blockage. A small balloon at the tip of the catheter is then inflated to compress the plaque and widen the artery. In most cases, a <strong>stent</strong> — a small metal mesh tube — is permanently placed to keep the artery open and restore normal blood flow to the heart muscle.</p>
+
+  <div class="formula-box">Stenosis % = (1 &minus; D<sub style="font-size:0.65em">lumen</sub> / D<sub style="font-size:0.65em">normal</sub>) &times; 100</div>
+
+  <div class="highlight-box">
+    A coronary stenosis greater than <strong>70%</strong> is considered clinically significant. It causes <em>angina pectoris</em> (chest pain) at rest or on exertion, and untreated, may progress to a complete blockage resulting in <strong>acute myocardial infarction (heart attack)</strong>.
+  </div>
+
+  <h3>Causes of Coronary Artery Blockage</h3>
+  <p>Coronary artery disease develops gradually over many years. The inner walls of the arteries become damaged due to various risk factors, and cholesterol-rich plaque accumulates at these sites. Over time, the plaque hardens and may rupture, triggering a blood clot that can suddenly block the artery entirely.</p>
+  <ul>
+    <li><strong>Atherosclerosis:</strong> Accumulation of LDL cholesterol, fats, and inflammatory cells in the arterial wall, forming a fibrous plaque that progressively narrows the lumen.</li>
+    <li><strong>Hypertension:</strong> High blood pressure exerts mechanical stress on arterial walls, accelerating endothelial damage and plaque formation.</li>
+    <li><strong>Diabetes Mellitus:</strong> Elevated blood glucose promotes oxidative stress, inflammation, and accelerated atherosclerosis in coronary vessels.</li>
+    <li><strong>Smoking:</strong> Nicotine and carbon monoxide damage the endothelium, reduce HDL cholesterol, and promote platelet aggregation, increasing thrombosis risk.</li>
+    <li><strong>Dyslipidemia:</strong> Abnormal lipid levels — high LDL, low HDL, high triglycerides — contribute directly to plaque growth and instability.</li>
+  </ul>
+
+  <h3>Components Used in the Procedure</h3>
+  <div class="theory-columns">
+    <div class="theory-col">
+      <ul>
+        <li><strong>Guiding Catheter:</strong> A hollow tube introduced through the femoral or radial artery and advanced to the ostium of the coronary artery under fluoroscopic guidance. It provides a conduit and support for the balloon catheter.</li>
+        <li><strong>Guidewire:</strong> A thin, flexible wire (typically 0.014 inches) that crosses the stenosis first, acting as a rail over which the balloon catheter is advanced to the exact site of blockage.</li>
+        <li><strong>Balloon Catheter:</strong> A dual-lumen catheter with a non-compliant or semi-compliant balloon at the distal tip. When inflated with contrast medium at 6–20 atmospheres, it compresses the plaque against the vessel wall.</li>
+      </ul>
+    </div>
+    <div class="theory-col">
+      <ul>
+        <li><strong>Coronary Stent:</strong> A metallic mesh scaffold deployed at the lesion site to prevent elastic recoil and arterial re-narrowing (restenosis). Modern drug-eluting stents (DES) release antiproliferative agents to suppress neointimal growth.</li>
+        <li><strong>Contrast Dye (Iodinated):</strong> Injected through the catheter to opacify the coronary arteries under X-ray fluoroscopy, allowing real-time visualization of blood flow, lesion severity, and stent placement accuracy.</li>
+        <li><strong>Inflation Device:</strong> A syringe-like device with a pressure gauge used to inflate the balloon to a precise, controlled atmospheric pressure and monitor dilation in real time.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>The 5 Stages of Angioplasty</h3>
+  <p>The procedure is performed in a cardiac catheterization laboratory (cath lab) and follows a well-defined sequence of steps under continuous fluoroscopic monitoring:</p>
+  <ul>
+    <li><strong>Stage 1 — Blocked Artery:</strong> The coronary artery is critically narrowed by atherosclerotic plaque. Stenosis typically exceeds 70%, severely limiting oxygen delivery to the myocardium and causing ischemia.</li>
+    <li><strong>Stage 2 — Catheter Insertion:</strong> A guiding catheter is inserted via the femoral or radial artery. The guidewire is carefully advanced across the stenosis under real-time X-ray guidance, and the balloon catheter is tracked over it to the lesion site.</li>
+    <li><strong>Stage 3 — Balloon Inflation:</strong> The balloon is inflated to 6–20 atmospheres for 30–60 seconds, mechanically compressing the plaque into the arterial wall and expanding the narrowed segment. Multiple inflations may be performed to achieve optimal results.</li>
+    <li><strong>Stage 4 — Artery Expansion:</strong> With the plaque compressed, the arterial lumen widens significantly. The balloon is deflated and blood flow through the vessel improves dramatically, relieving ischemic symptoms immediately.</li>
+    <li><strong>Stage 5 — Stent Deployment:</strong> A balloon-expandable stent is deployed at the lesion site to scaffold the artery open permanently. Drug-eluting stents release medication (e.g., sirolimus, paclitaxel) over several weeks to prevent restenosis.</li>
+  </ul>
+
+  <div class="highlight-box">
+    <strong>Beer-Lambert Analogy for Stenosis:</strong> Just as light absorbance increases with solute concentration in spectrophotometry, blood flow resistance increases exponentially with the degree of stenosis — a 50% diameter reduction causes a <em>16-fold</em> increase in resistance by Poiseuille's Law: <strong>R &prop; 1/r&#8308;</strong>
+  </div>
+
+  <h3>Drug-Eluting vs Bare-Metal Stents</h3>
+  <p>The choice of stent is critical to long-term outcomes. <strong>Bare-metal stents (BMS)</strong> are simple metallic scaffolds that effectively prevent elastic recoil but carry a restenosis rate of 20–30% at one year due to neointimal hyperplasia — excessive scar tissue growth inside the stent. <strong>Drug-eluting stents (DES)</strong> are coated with a polymer that slowly releases an antiproliferative drug directly into the vessel wall, dramatically reducing restenosis rates to below 5% at one year.</p>
+  <p>Current-generation DES use biodegradable polymer coatings that dissolve after drug release, reducing long-term inflammation. Patients receiving DES must take <strong>dual antiplatelet therapy (DAPT)</strong> — typically aspirin plus clopidogrel or ticagrelor — for 6 to 12 months to prevent in-stent thrombosis during the period before the stent is fully endothelialized.</p>
+
+  <h3>Risks, Outcomes &amp; Recovery</h3>
+  <p>Coronary angioplasty is generally safe with a procedural success rate exceeding 95%. Serious complications are uncommon but include emergency coronary artery bypass grafting (CABG), stroke, or contrast-induced nephropathy. Patients typically return to normal activity within 1–2 days after a radial-access procedure. Annual follow-up with stress testing or coronary CT angiography monitors for restenosis and disease progression.</p>
+
+  <div class="highlight-box">
+    <strong>Key Takeaway:</strong> Coronary angioplasty is a life-saving procedure that has revolutionized the treatment of coronary artery disease. By mechanically restoring blood flow and scaffolding the artery open with a stent, it immediately relieves ischemia and significantly reduces the risk of myocardial infarction — with minimal recovery time compared to open-heart bypass surgery.
+  </div>
+
+</div><!-- end .theory-section -->
+
+<!-- Three.js Import Map -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.158.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.158.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ══════════════════════════════════════════════════════════════
+   STAGE DATA
+══════════════════════════════════════════════════════════════ */
+const SD = [
+  null,
+  { t:'Stage 1: Blocked Artery',
+    d:'Cholesterol plaque severely narrows the coronary artery, restricting oxygen-rich blood to the heart.',
+    si:'The coronary artery lumen is critically narrowed by atherosclerotic plaque, reducing blood supply to heart muscle.',
+    n:'Stenosis >70% causes angina. Untreated, risks acute myocardial infarction due to total occlusion.' },
+  { t:'Stage 2: Catheter Insertion',
+    d:'A thin flexible catheter carrying a deflated balloon is guided through the artery to the blockage.',
+    si:'The balloon catheter is advanced via femoral or radial artery through a sheath and guidewire.',
+    n:'Fluoroscopic X-ray provides real-time guidance. Contrast dye confirms catheter position.' },
+  { t:'Stage 3: Balloon Inflation',
+    d:'The balloon inflates at high pressure, compressing the plaque firmly against the artery wall.',
+    si:'Balloon inflation compresses plaque into the vessel wall, mechanically widening the stenotic segment.',
+    n:'Pressure: 6&ndash;20 atm. Multiple 30&ndash;60 sec inflations ensure adequate dilation.' },
+  { t:'Stage 4: Artery Expansion',
+    d:'The artery opens significantly, restoring greatly improved blood flow to the heart muscle.',
+    si:'With plaque compressed, the arterial lumen widens and the balloon is deflated.',
+    n:'Successful PTCA immediately relieves ischemic pain. Success rate &gt;95%.' },
+  { t:'Stage 5: Stent Deployment',
+    d:'A permanent metal stent keeps the artery open and prevents re-narrowing.',
+    si:'A metallic mesh stent scaffolds the artery. Drug-eluting stents inhibit re-growth.',
+    n:'DES reduce restenosis to &lt;5% at 1 year. Antiplatelet therapy mandatory.' }
+];
+
+/* ══════════════════════════════════════════════════════════════
+   GLOBAL STATE
+══════════════════════════════════════════════════════════════ */
+let scene, cam, ren, orb;
+let artery, plaque, cath, balloon, stentGrp;
+let particles, ppos;
+let glowPt, heartPt;
+let clock;
+
+let stage      = 0;
+let busy       = false;
+let autoPlay   = false;
+let autoTmr    = null;
+let tweens     = [];
+let speedMult  = 1;       // animation speed multiplier
+let labelsVisible = false; // labels toggle state
+
+// Mutable simulation values driven by tweens
+const V = {
+  cx: -20,  // catheter group world-X  (tip = cx+9)
+  bs: 0.01, // balloon scale
+  ps: 1.0,  // plaque scale
+  ay: 1.0,  // artery radial Y scale
+  az: 1.0,  // artery radial Z scale
+  ss: 0.01, // stent scale
+  gi: 0.0   // glow intensity
+};
+
+/* ══════════════════════════════════════════════════════════════
+   MATH / TWEEN ENGINE
+══════════════════════════════════════════════════════════════ */
+const lerp  = (a,b,t) => a+(b-a)*t;
+const eio   = t => t<.5 ? 2*t*t : -1+(4-2*t)*t;
+const eout  = t => 1-Math.pow(1-t,3);
+const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
+
+function tween(from,to,dur,fn,cb,ef=eio){
+  tweens.push({from,to,dur,fn,cb,ef,e:0});
+}
+function killTweens(){ tweens=[]; }
+function tickTweens(dt){
+  const sdt = dt * speedMult;
+  tweens = tweens.filter(tw=>{
+    tw.e += sdt;
+    const p = clamp(tw.e/tw.dur,0,1);
+    tw.fn(lerp(tw.from,tw.to,tw.ef(p)));
+    if(p>=1){ tw.cb&&tw.cb(); return false; }
+    return true;
+  });
+}
+
+/* ══════════════════════════════════════════════════════════════
+   VIEWPORT SIZE UTILITY
+══════════════════════════════════════════════════════════════ */
+function vpSize(){
+  const el=document.getElementById('vp');
+  return [el.clientWidth||window.innerWidth-268, el.clientHeight||window.innerHeight];
+}
+
+/* ══════════════════════════════════════════════════════════════
+   3D → 2D SCREEN PROJECTION
+══════════════════════════════════════════════════════════════ */
+function toScreen(wp){
+  const v = wp.clone().project(cam);
+  const [w,h] = vpSize();
+  return { x:(v.x+1)/2*w, y:(-v.y+1)/2*h, ok: v.z<1 && v.z>-1 };
+}
+
+/* ══════════════════════════════════════════════════════════════
+   LABEL DEFINITIONS
+   anchor()  → THREE.Vector3 in world space (updated each frame)
+   side      → 'right' | 'left'  (which side the text box goes)
+   stages    → which stages the label appears in
+   condition → extra visibility guard
+══════════════════════════════════════════════════════════════ */
+const LABELS_DEF = [
+  {
+    key:'artery', name:'Artery Wall', sub:'Tunica Adventitia & Media',
+    color:'#ff6677',
+    anchor:()=> new THREE.Vector3(-4, 1.62, 0),
+    side:'right', stages:[1,2,3,4,5], cond:()=>true
+  },
+  {
+    key:'plaque', name:'Cholesterol Plaque', sub:'Atherosclerotic Stenosis',
+    color:'#ffcc33',
+    anchor:()=> new THREE.Vector3(0.4, 0.6, 2.0),
+    side:'right', stages:[1,2,3], cond:()=>true
+  },
+  {
+    key:'lumen', name:'Arterial Lumen', sub:'Blood flow channel',
+    color:'#ff5555',
+    anchor:()=> new THREE.Vector3(-6, 0, 0),
+    side:'left', stages:[1,2,3,4,5], cond:()=>true
+  },
+  {
+    key:'cath', name:'Catheter', sub:'Balloon Catheter (7 Fr)',
+    color:'#aabbcc',
+    anchor:()=> new THREE.Vector3(V.cx+4, 0.45, 0),
+    side:'left', stages:[2,3,4], cond:()=> cath&&cath.visible
+  },
+  {
+    key:'balloon', name:'Angioplasty Balloon', sub:'3.5 mm × 15 mm',
+    color:'#6699ff',
+    anchor:()=> balloon
+      ? new THREE.Vector3(balloon.position.x, V.bs*1.1+0.2, 0)
+      : new THREE.Vector3(2,1,0),
+    side:'right', stages:[3,4], cond:()=> balloon&&balloon.visible&&V.bs>0.25
+  },
+  {
+    key:'stent', name:'Drug-Eluting Stent', sub:'Everolimus-Coated',
+    color:'#ccddee',
+    anchor:()=> new THREE.Vector3(0, 1.55, 1.4),
+    side:'right', stages:[5], cond:()=> stentGrp&&stentGrp.visible&&V.ss>0.5
+  }
+];
+
+/* ══════════════════════════════════════════════════════════════
+   INIT
+══════════════════════════════════════════════════════════════ */
+function init(){
+  clock = new THREE.Clock();
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x060d1a);
+  scene.fog = new THREE.FogExp2(0x060d1a, 0.024);
+
+  const [w,h] = vpSize();
+  cam = new THREE.PerspectiveCamera(42, w/h, 0.1, 130);
+  cam.position.set(0, 7.5, 21);
+  cam.lookAt(0,0,0);
+
+  ren = new THREE.WebGLRenderer({canvas:document.getElementById('c'), antialias:true});
+  ren.setSize(w,h);
+  ren.setPixelRatio(Math.min(devicePixelRatio,2));
+  ren.shadowMap.enabled = true;
+  ren.shadowMap.type    = THREE.PCFSoftShadowMap;
+  ren.toneMapping       = THREE.ACESFilmicToneMapping;
+  ren.toneMappingExposure = 1.1;
+
+  initLights();
+
+  orb = new OrbitControls(cam, ren.domElement);
+  orb.enableDamping=true; orb.dampingFactor=0.06;
+  orb.minDistance=5; orb.maxDistance=48;
+  orb.maxPolarAngle = Math.PI*.82;
+
+  createArtery();
+  createPlaque();
+  createCatheter();
+  createBalloon();
+  createStent();
+  createBloodParticles();
+  createBackdrop();
+
+  window.addEventListener('resize', onResize);
+  renderLoop();
+
+  setTimeout(()=>{
+    const el=document.getElementById('ld');
+    el.style.opacity='0';
+    setTimeout(()=>el.remove(),650);
+  },900);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   LIGHTS
+══════════════════════════════════════════════════════════════ */
+function initLights(){
+  scene.add(new THREE.AmbientLight(0x112244,1.0));
+  const sun = new THREE.DirectionalLight(0xffffff,2.2);
+  sun.position.set(6,12,10); sun.castShadow=true;
+  sun.shadow.mapSize.width=sun.shadow.mapSize.height=1024;
+  scene.add(sun);
+  const fill=new THREE.DirectionalLight(0x3366ff,0.8); fill.position.set(-8,-4,-6); scene.add(fill);
+  const rim =new THREE.DirectionalLight(0xff6633,0.4); rim.position.set(0,-12,4);   scene.add(rim);
+  glowPt  = new THREE.PointLight(0xff4455,0,12);  glowPt.position.set(0,0,0);   scene.add(glowPt);
+  heartPt = new THREE.PointLight(0xff1122,.35,24); heartPt.position.set(-5,2,3); scene.add(heartPt);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   SCENE BUILDERS
+══════════════════════════════════════════════════════════════ */
+function createArtery(){
+  const g = new THREE.Group();
+  const mat = new THREE.MeshPhongMaterial({
+    color:0xcc2233, emissive:0x220008, transparent:true, opacity:.52,
+    side:THREE.DoubleSide, shininess:55, depthWrite:false
+  });
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.5,16,48,1,true),mat);
+  cyl.rotation.z = Math.PI/2;
+  g.add(cyl);
+
+  const capMat = new THREE.MeshPhongMaterial({color:0xcc2233,emissive:0x110005,transparent:true,opacity:.45,side:THREE.DoubleSide,depthWrite:false});
+  [-8,8].forEach(x=>{
+    const cap=new THREE.Mesh(new THREE.RingGeometry(.04,1.5,32),capMat);
+    cap.position.x=x; cap.rotation.y=Math.PI/2; g.add(cap);
+  });
+  artery=g; scene.add(artery);
+}
+
+function createPlaque(){
+  const g=new THREE.Group();
+  const mat=new THREE.MeshPhongMaterial({color:0xddaa22,emissive:0x221100,shininess:28});
+  const core=new THREE.Mesh(new THREE.SphereGeometry(1.05,20,14),mat);
+  core.scale.x=1.65; g.add(core);
+  [[0,.88,0,.28],[0,-.88,0,.26],[0,0,.84,.25],[0,0,-.84,.27],
+   [.55,.62,.4,.2],[-.55,-.6,-.38,.22],[.4,-.7,.45,.19],[-.4,.65,-.5,.21],
+   [.62,.32,-.5,.18],[-.6,-.35,.5,.2],[.3,.5,.7,.17],[-.3,-.55,-.65,.16]
+  ].forEach(([x,y,z,r])=>{
+    const b=new THREE.Mesh(new THREE.SphereGeometry(r,10,8),mat);
+    b.position.set(x,y,z); g.add(b);
+  });
+  plaque=g; scene.add(plaque);
+}
+
+function createCatheter(){
+  const g=new THREE.Group();
+  const tubeMat=new THREE.MeshPhongMaterial({color:0x8899bb,emissive:0x0a1525,shininess:95});
+  const tube=new THREE.Mesh(new THREE.CylinderGeometry(.075,.075,18,18),tubeMat);
+  tube.rotation.z=Math.PI/2; g.add(tube);
+  const tip=new THREE.Mesh(new THREE.ConeGeometry(.075,.28,14),new THREE.MeshPhongMaterial({color:0xaabbdd,shininess:120}));
+  tip.position.x=9.14; tip.rotation.z=-Math.PI/2; g.add(tip);
+  for(let i=-3;i<=3;i++){
+    const mk=new THREE.Mesh(new THREE.TorusGeometry(.088,.011,6,18),new THREE.MeshPhongMaterial({color:0x445566}));
+    mk.position.x=i*2.2; mk.rotation.y=Math.PI/2; g.add(mk);
+  }
+  g.position.x=V.cx; cath=g; cath.visible=false; scene.add(cath);
+}
+
+function createBalloon(){
+  const g=new THREE.Group();
+  const mat=new THREE.MeshPhongMaterial({color:0x4488ff,emissive:0x001133,transparent:true,opacity:.8,shininess:145});
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(1,28,20),mat));
+  const inner=new THREE.Mesh(new THREE.SphereGeometry(.65,16,12),new THREE.MeshPhongMaterial({color:0x88aaff,transparent:true,opacity:.28,shininess:220}));
+  g.add(inner);
+  g.scale.setScalar(V.bs); balloon=g; balloon.visible=false; scene.add(balloon);
+}
+
+function createStent(){
+  stentGrp=new THREE.Group();
+  const R=1.32,L=2.6,nR=12,nW=18;
+  const mat=new THREE.MeshPhongMaterial({color:0xccddee,emissive:0x0a1520,shininess:200,specular:new THREE.Color(0xffffff)});
+  for(let i=0;i<nR;i++){
+    const t=i/(nR-1), ring=new THREE.Mesh(new THREE.TorusGeometry(R,.022,8,36),mat);
+    ring.position.x=-L/2+t*L; ring.rotation.y=Math.PI/2; stentGrp.add(ring);
+  }
+  for(let i=0;i<nW;i++){
+    const a=(i/nW)*Math.PI*2, wire=new THREE.Mesh(new THREE.CylinderGeometry(.016,.016,L,4),mat);
+    wire.position.y=R*Math.cos(a); wire.position.z=R*Math.sin(a); wire.rotation.z=Math.PI/2; stentGrp.add(wire);
+  }
+  stentGrp.scale.setScalar(V.ss); stentGrp.visible=false; scene.add(stentGrp);
+}
+
+function createBloodParticles(){
+  const N=300; ppos=new Float32Array(N*3);
+  const col=new Float32Array(N*3);
+  for(let i=0;i<N;i++){
+    spawnParticle(i);
+    col[i*3]=.72+Math.random()*.28; col[i*3+1]=.04+Math.random()*.04; col[i*3+2]=.04+Math.random()*.04;
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(ppos,3));
+  geo.setAttribute('color',   new THREE.BufferAttribute(col,3));
+  particles=new THREE.Points(geo,new THREE.PointsMaterial({size:.09,vertexColors:true,transparent:true,opacity:.84,sizeAttenuation:true}));
+  scene.add(particles);
+}
+
+function spawnParticle(i){
+  const a=Math.random()*Math.PI*2, r=Math.random()*1.08*V.ay;
+  ppos[i*3]=-8.2+Math.random()*.4;
+  ppos[i*3+1]=r*Math.cos(a); ppos[i*3+2]=r*Math.sin(a);
+}
+
+function createBackdrop(){
+  const grid=new THREE.GridHelper(32,32,0x0d2040,0x081530);
+  grid.position.y=-3.7; scene.add(grid);
+  const N=550, pts=new Float32Array(N*3);
+  for(let i=0;i<N;i++){
+    pts[i*3]=(Math.random()-.5)*95; pts[i*3+1]=(Math.random()-.5)*48; pts[i*3+2]=(Math.random()-.5)*65-15;
+  }
+  const sg=new THREE.BufferGeometry();
+  sg.setAttribute('position',new THREE.BufferAttribute(pts,3));
+  scene.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0x1a3355,size:.055,sizeAttenuation:true})));
+}
+
+/* ══════════════════════════════════════════════════════════════
+   STAGE ANIMATIONS
+══════════════════════════════════════════════════════════════ */
+function s1(){
+  tween(V.gi,.55,1.3,v=>{
+    V.gi=v; glowPt.intensity=v;
+    glowPt.color.setRGB(1,.2,.2); glowPt.position.set(0,0,0);
+  },fin);
+}
+
+function s2(){
+  cath.visible=balloon.visible=true;
+  balloon.scale.setScalar(V.bs=.13);
+  tween(V.cx,-7,2.8,v=>{
+    V.cx=v; cath.position.x=v;
+    balloon.position.set(v+9,0,0);
+    glowPt.position.x=v+9;
+    const prog=clamp((v-(-20))/(-7-(-20)),0,1);
+    V.gi=lerp(.55,.85,prog); glowPt.intensity=V.gi;
+    glowPt.color.setRGB(lerp(1,.2,prog),lerp(.2,.7,prog),1);
+  },fin,eout);
+}
+
+function s3(){
+  let pending=2;
+  const chk=()=>{ if(--pending===0) fin(); };
+  tween(V.bs,1.22,2.2,v=>{ V.bs=v; balloon.scale.setScalar(v); },chk);
+  tween(V.ps,.56, 2.2,v=>{ V.ps=v; plaque.scale.setScalar(v);  },chk);
+  tween(V.gi,2.8, 2.2,v=>{ V.gi=v; glowPt.intensity=v; glowPt.color.setRGB(.1,.7,1); glowPt.position.x=balloon.position.x; });
+}
+
+function s4(){
+  let pending=2;
+  const chk=()=>{ if(--pending===0) fin(); };
+  tween(V.ay,1.22,1.9,v=>{ V.ay=V.az=v; artery.scale.y=v; artery.scale.z=v; },chk);
+  tween(V.bs,.18, 1.9,v=>{ V.bs=v; balloon.scale.setScalar(v); },chk);
+  tween(V.gi,.5,  1.9,v=>{ V.gi=v; glowPt.intensity=v; glowPt.color.setRGB(.25,1,.45); });
+}
+
+function s5(){
+  stentGrp.visible=true; stentGrp.position.x=0;
+  let pending=2;
+  const chk=()=>{
+    if(--pending!==0) return;
+    cath.visible=balloon.visible=false;
+    tween(V.gi,1.2,.9,v=>{ V.gi=v; glowPt.intensity=v; glowPt.color.setRGB(.75,.9,1); glowPt.position.x=0; },fin);
+  };
+  tween(V.ss,1.0,2.1,v=>{ V.ss=v; stentGrp.scale.setScalar(v); },chk);
+  tween(V.bs,.01,1.3,v=>{ V.bs=v; balloon.scale.setScalar(v); });
+  tween(V.cx,-20,2.6,v=>{ V.cx=v; cath.position.x=v; balloon.position.x=v+9; },chk,eio);
+}
+
+function fin(){
+  busy=false; updBtns();
+  if(stage===5){
+    document.getElementById('ov-title').textContent='Procedure Complete';
+    document.getElementById('ov-desc').textContent='Angioplasty successful. Blood flow fully restored with stent in place.';
+  }
+  if(autoPlay) schedAuto();
+}
+
+function runStage(n){ killTweens(); [null,s1,s2,s3,s4,s5][n](); }
+
+/* ══════════════════════════════════════════════════════════════
+   INSTANT STATE (for jumpTo / reset replay)
+══════════════════════════════════════════════════════════════ */
+function applyInstant(n){
+  switch(n){
+    case 1: V.gi=.55; glowPt.intensity=.55; glowPt.color.setRGB(1,.2,.2); glowPt.position.set(0,0,0); break;
+    case 2: cath.visible=balloon.visible=true; V.cx=-7; cath.position.x=-7; balloon.position.set(2,0,0); balloon.scale.setScalar(V.bs=.13); V.gi=.85; glowPt.intensity=.85; glowPt.color.setRGB(.2,.7,1); glowPt.position.x=2; break;
+    case 3: plaque.scale.setScalar(V.ps=.56); balloon.scale.setScalar(V.bs=1.22); V.gi=2.8; glowPt.intensity=2.8; glowPt.color.setRGB(.1,.7,1); break;
+    case 4: V.ay=V.az=1.22; artery.scale.y=1.22; artery.scale.z=1.22; balloon.scale.setScalar(V.bs=.18); V.gi=.5; glowPt.intensity=.5; glowPt.color.setRGB(.25,1,.45); break;
+    case 5: stentGrp.visible=true; stentGrp.scale.setScalar(V.ss=1); stentGrp.position.x=0; cath.visible=balloon.visible=false; V.gi=1.2; glowPt.intensity=1.2; glowPt.color.setRGB(.75,.9,1); glowPt.position.x=0; break;
+  }
+}
+
+function resetAll(){
+  killTweens(); busy=false; stage=0;
+  V.cx=-20; V.bs=.01; V.ps=1; V.ay=1; V.az=1; V.ss=.01; V.gi=0;
+  artery.scale.set(1,1,1);
+  plaque.scale.setScalar(1); plaque.visible=true;
+  cath.position.x=-20; cath.visible=false;
+  balloon.position.set(-11,0,0); balloon.scale.setScalar(.01); balloon.visible=false;
+  stentGrp.visible=false; stentGrp.scale.setScalar(.01);
+  glowPt.intensity=0;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   CAMERA PRESETS & SMOOTH TRANSITION
+══════════════════════════════════════════════════════════════ */
+const CAM_PRESETS = {
+  default: { pos:[0,7.5,21],  target:[0,0,0] },
+  front:   { pos:[0,1.5,22],  target:[0,0,0] },
+  top:     { pos:[0,22,1],    target:[0,0,0] },
+  side:    { pos:[22,4,0],    target:[0,0,0] }
+};
+
+window.goCamera = key => {
+  const p   = CAM_PRESETS[key];
+  const sp  = cam.position.clone();
+  const ep  = new THREE.Vector3(...p.pos);
+  const st  = orb.target.clone();
+  const et  = new THREE.Vector3(...p.target);
+  tween(0,1,1.5,t=>{ cam.position.lerpVectors(sp,ep,t); orb.target.lerpVectors(st,et,t); orb.update(); },null,eio);
+};
+
+/* ══════════════════════════════════════════════════════════════
+   SPEED CONTROL
+══════════════════════════════════════════════════════════════ */
+window.setSpeed = s => {
+  speedMult = s;
+  ['05','1','2'].forEach(k=>{
+    const el=document.getElementById('spd'+k);
+    if(el) el.classList.toggle('active', parseFloat(k)/10===s || (k==='1'&&s===1) || (k==='05'&&s===.5) || (k==='2'&&s===2));
+  });
+  // Fix IDs correctly
+  document.getElementById('spd05').classList.toggle('active',s===.5);
+  document.getElementById('spd1' ).classList.toggle('active',s===1);
+  document.getElementById('spd2' ).classList.toggle('active',s===2);
+};
+
+/* ══════════════════════════════════════════════════════════════
+   LABEL TOGGLE
+══════════════════════════════════════════════════════════════ */
+window.toggleLabels = ()=>{
+  labelsVisible = !labelsVisible;
+  const btn = document.getElementById('bl');
+  btn.classList.toggle('b-warn', !labelsVisible);
+  btn.classList.toggle('b-teal',  labelsVisible);
+  if(!labelsVisible){
+    LABELS_DEF.forEach(d=>{ const el=document.getElementById('lbl-'+d.key); if(el) el.style.display='none'; });
+    document.getElementById('lbl-svg').innerHTML='';
+  }
+};
+
+/* ══════════════════════════════════════════════════════════════
+   LABEL RENDERING  (called every frame)
+══════════════════════════════════════════════════════════════ */
+function updateLabels(){
+  const svgEl = document.getElementById('lbl-svg');
+  if(!labelsVisible){
+    svgEl.innerHTML='';
+    LABELS_DEF.forEach(d=>{ const el=document.getElementById('lbl-'+d.key); if(el) el.style.display='none'; });
+    return;
+  }
+
+  const [vw,vh] = vpSize();
+  let svgContent = '';
+
+  LABELS_DEF.forEach(def=>{
+    const el = document.getElementById('lbl-'+def.key);
+    if(!el) return;
+
+    // Visibility check
+    const show = def.stages.includes(stage) && def.cond();
+    if(!show){ el.style.display='none'; return; }
+
+    // Project anchor to screen
+    const sc = toScreen(def.anchor());
+    if(!sc.ok){ el.style.display='none'; return; }
+
+    // Text box offset
+    const DX  = def.side==='right' ? 72 : -72;
+    const DY  = -44;
+    let   tx  = sc.x + DX;
+    let   ty  = sc.y + DY;
+
+    // Clamp to viewport
+    const tbW = 148, tbH = 40;
+    tx = clamp(tx, 4, vw - tbW - 4);
+    ty = clamp(ty, 4, vh - tbH - 4);
+
+    el.style.display = 'block';
+    el.style.left    = tx+'px';
+    el.style.top     = ty+'px';
+    el.style.borderLeft = `3px solid ${def.color}`;
+
+    // Connector line endpoint (nearest edge of text box)
+    const lx = def.side==='right' ? tx : tx+tbW;
+    const ly = ty+tbH/2;
+
+    // SVG: dot at 3D anchor + dashed line to text box
+    svgContent +=
+      `<circle cx="${sc.x.toFixed(1)}" cy="${sc.y.toFixed(1)}" r="4" fill="${def.color}" opacity="0.9"/>` +
+      `<circle cx="${sc.x.toFixed(1)}" cy="${sc.y.toFixed(1)}" r="7" fill="none" stroke="${def.color}" stroke-width="1" opacity="0.4"/>` +
+      `<line x1="${sc.x.toFixed(1)}" y1="${sc.y.toFixed(1)}" x2="${lx.toFixed(1)}" y2="${ly.toFixed(1)}" ` +
+      `stroke="${def.color}" stroke-width="1.2" stroke-opacity="0.55" stroke-dasharray="5,3"/>`;
+  });
+
+  svgEl.innerHTML = svgContent;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   VITALS PANEL UPDATE
+══════════════════════════════════════════════════════════════ */
+function updateVitals(t){
+  if(stage===0){
+    ['vv-sten','vv-flow','vv-hr'].forEach(id=>document.getElementById(id).innerHTML='&mdash;');
+    document.getElementById('vf-sten').style.width='0%';
+    document.getElementById('vf-flow').style.width='0%';
+    return;
+  }
+
+  // Stenosis %: driven by V.ps (plaque scale) and V.ay (artery dilation)
+  let sten;
+  if(stage<=2)      sten = 85;
+  else if(stage===3) sten = Math.round(lerp(85,40,clamp(1-V.ps/1.0,0,1)));
+  else if(stage===4) sten = Math.round(lerp(40,15,clamp((1.22-V.ay)/0.22,0,1)));
+  else               sten = 5;
+
+  // Blood flow %: inverse of stenosis
+  const flow = Math.round(lerp(12, 97, clamp(1-sten/100,0,1)));
+
+  // Stenosis bar color
+  const stenColor = sten>70 ? '#ff4455' : sten>30 ? '#ffaa22' : '#00ffcc';
+
+  document.getElementById('vf-sten').style.width   = sten+'%';
+  document.getElementById('vf-sten').style.background = stenColor;
+  document.getElementById('vv-sten').textContent   = sten+'%';
+
+  document.getElementById('vf-flow').style.width   = flow+'%';
+  document.getElementById('vv-flow').textContent   = flow+'%';
+
+  // Heart rate: slightly elevated during procedure, normalises after
+  const hr = stage<=2 ? 88 : stage===3 ? 96 : stage===4 ? 82 : 72;
+  const pulse = Math.round(hr + Math.sin(t*1.35)*2);
+  document.getElementById('vv-hr').innerHTML = `${pulse} <small>BPM</small>`;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   CROSS-SECTION DIAGRAM UPDATE
+══════════════════════════════════════════════════════════════ */
+function updateCrossSection(){
+  const svg = document.getElementById('xs-svg');
+  if(!svg) return;
+
+  const cx=55, cy=52, R=42;
+  let html='';
+
+  // Outer artery wall
+  html += `<circle cx="${cx}" cy="${cy}" r="${R}" fill="rgba(180,30,50,0.22)" stroke="#cc2233" stroke-width="2.5"/>`;
+
+  // Plaque (fills most of lumen when ps=1.0)
+  if(stage>=1 && stage<=3 && V.ps>0.05){
+    const pr = R*0.85*V.ps;
+    html += `<circle cx="${cx}" cy="${cy}" r="${pr}" fill="rgba(220,170,30,0.72)" stroke="rgba(255,200,50,0.5)" stroke-width="1"/>`;
+    // Irregular plaque texture dots
+    for(let i=0;i<6;i++){
+      const a=(i/6)*Math.PI*2, rd=pr*0.6;
+      html += `<circle cx="${(cx+rd*Math.cos(a)).toFixed(1)}" cy="${(cy+rd*Math.sin(a)).toFixed(1)}" r="${(pr*0.15).toFixed(1)}" fill="rgba(240,190,40,0.5)"/>`;
+    }
+  }
+
+  // Stent ring (stage 5)
+  if(stage===5 && V.ss>0.3){
+    const sr=R*0.86;
+    html += `<circle cx="${cx}" cy="${cy}" r="${sr}" fill="none" stroke="rgba(200,220,240,0.85)" stroke-width="2.5" stroke-dasharray="6,4"/>`;
+  }
+
+  // Lumen
+  const lumenR = stage>=4
+    ? Math.max(6, R*0.80*V.ay)
+    : Math.max(4, R*(0.12 + (1-V.ps)*0.55));
+  html += `<circle cx="${cx}" cy="${cy}" r="${lumenR.toFixed(1)}" fill="rgba(180,20,30,0.55)"/>`;
+
+  // Balloon (when inflated)
+  if(balloon && balloon.visible && V.bs>0.18){
+    const br = Math.min(lumenR, R*0.78)*Math.min(V.bs, 1.0);
+    html += `<circle cx="${cx}" cy="${cy}" r="${br.toFixed(1)}" fill="rgba(60,120,255,0.5)" stroke="rgba(100,160,255,0.8)" stroke-width="1.5"/>`;
+  }
+
+  // Catheter dot (when visible)
+  if(cath && cath.visible){
+    html += `<circle cx="${cx+4}" cy="${cy+3}" r="3" fill="rgba(160,180,200,0.9)"/>`;
+  }
+
+  // Labels inside diagram
+  html += `<text x="${cx}" y="${cy+R+12}" text-anchor="middle" fill="rgba(180,200,230,0.45)" font-size="8" font-family="Segoe UI">Axial View (x=0)</text>`;
+
+  // Stenosis arc annotation (stage 1-3)
+  if(stage>=1 && stage<=3){
+    const ar=R+6;
+    html += `<text x="${cx+ar}" y="${cy-ar+8}" fill="rgba(255,200,50,0.7)" font-size="7.5" font-family="Segoe UI" text-anchor="middle">Plaque</text>`;
+  }
+
+  svg.innerHTML = html;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   CONTROLS
+══════════════════════════════════════════════════════════════ */
+window.startSim = ()=>{
+  resetAll(); updUI(); updBtns();
+  document.getElementById('bs').disabled=true;
+  document.getElementById('bn').disabled=false;
+  nextStep();
+};
+
+window.nextStep = ()=>{
+  if(busy||stage>=5) return;
+  stage++; busy=true; runStage(stage); updUI();
+};
+
+window.jumpTo = n=>{
+  if(busy){ killTweens(); busy=false; }
+  stopAuto(); resetAll();
+  for(let i=1;i<n;i++) applyInstant(i);
+  stage=n-1; busy=true; stage++;
+  document.getElementById('bs').disabled=true;
+  document.getElementById('bn').disabled=false;
+  runStage(stage); updUI();
+};
+
+window.resetSim = ()=>{
+  stopAuto(); resetAll(); updUI(); updBtns();
+  document.getElementById('bs').disabled=false;
+  document.getElementById('bn').disabled=true;
+};
+
+window.toggleAuto = ()=> autoPlay ? stopAuto() : startAuto();
+
+function startAuto(){
+  autoPlay=true;
+  const b=document.getElementById('ba');
+  b.innerHTML='&#9646;&#9646; Pause'; b.className='btn b-red';
+  if(stage===0) window.startSim(); else schedAuto();
+}
+
+function stopAuto(){
+  autoPlay=false; clearTimeout(autoTmr);
+  const b=document.getElementById('ba');
+  b.innerHTML='&#9654;&#9654; Auto'; b.className='btn b-teal';
+}
+
+function schedAuto(){
+  if(!autoPlay||stage>=5){ if(stage>=5) stopAuto(); return; }
+  autoTmr=setTimeout(()=>{ if(!busy) nextStep(); },4000);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   UI UPDATERS
+══════════════════════════════════════════════════════════════ */
+function updUI(){
+  document.getElementById('badge').textContent = stage===0?'Idle \u2022 0/5':`Stage ${stage}/5`;
+  for(let i=1;i<=5;i++){
+    document.getElementById(`p${i}`).className='ps'+(i===stage?' on':i<stage?' dn':'');
+    document.getElementById(`s${i}`).className='sr'+(i===stage?' act':i<stage?' dn2':'');
+  }
+  if(stage===0){
+    document.getElementById('ov-title').textContent='Coronary Angioplasty';
+    document.getElementById('ov-desc').textContent='Interactive 3D visualization. Press Start to begin.';
+  } else {
+    const d=SD[stage];
+    document.getElementById('ov-title').textContent=d.t;
+    document.getElementById('ov-desc').textContent=d.d;
+    document.getElementById('i-stage').textContent=d.si;
+    document.getElementById('i-notes').innerHTML=d.n;
+  }
+  updBtns();
+}
+
+function updBtns(){
+  document.getElementById('bn').disabled=busy||stage>=5;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   RENDER LOOP
+══════════════════════════════════════════════════════════════ */
+function renderLoop(){
+  requestAnimationFrame(renderLoop);
+  const dt=clock.getDelta(), t=clock.getElapsedTime();
+
+  tickTweens(dt);
+  orb.update();
+
+  animateArtery(t);
+  animateParticles(dt);
+  animateGlow(t);
+
+  // Update overlays every frame
+  updateLabels();
+  updateVitals(t);
+  updateCrossSection();
+
+  ren.render(scene,cam);
+}
+
+function animateArtery(t){
+  const beat=Math.sin(t*1.35);
+  if(artery.children[0]) artery.children[0].material.opacity=.5+beat*.04;
+  const micro=1+beat*.008;
+  artery.scale.y=V.ay*micro; artery.scale.z=V.az*micro;
+}
+
+function animateParticles(dt){
+  const N=ppos.length/3;
+  const blocked=stage<=3;
+  const baseSpd=blocked?.32:3.6;
+  for(let i=0;i<N;i++){
+    let s=baseSpd;
+    if(blocked && ppos[i*3]>-2.2 && ppos[i*3]<2.6) s*=.06;
+    ppos[i*3]+=s*dt;
+    if(ppos[i*3]>8.5) spawnParticle(i);
+  }
+  particles.geometry.attributes.position.needsUpdate=true;
+}
+
+function animateGlow(t){
+  heartPt.intensity=.28+Math.sin(t*1.35)*.14;
+  if(!busy && stentGrp.visible && V.ss>.9){
+    glowPt.intensity=.75+Math.sin(t*2.4)*.25;
+    glowPt.color.setRGB(.75,.9,1); glowPt.position.x=0; return;
+  }
+  if(!busy && balloon.visible && V.bs>.5) glowPt.position.set(balloon.position.x,0,0);
+}
+
+function onResize(){
+  const [w,h]=vpSize();
+  cam.aspect=w/h; cam.updateProjectionMatrix(); ren.setSize(w,h);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   BOOT
+══════════════════════════════════════════════════════════════ */
+init();
+updUI();
+updBtns();
+
+</script>
+</body>
+</html>
